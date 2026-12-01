@@ -98,7 +98,7 @@ import { fmtEur, fmtEurKwh, fmtKwh, longDate, todayIt } from '../format';
                 <tr>
                   <td>{{ long(b.periodFrom) }} – {{ long(b.periodTo) }}</td>
                   <td class="num">{{ kwh(b.importKwh) }}</td>
-                  <td class="num">{{ kwh(b.estimatedImportKwh) }}</td>
+                  <td class="num">{{ kwh(b.estimatedImportKwh) }}@if (b.estimateIncomplete) { <span class="muted" title="Il meter manca in una parte del periodo"> (parziale)</span> }</td>
                   <td class="num">{{ eur(b.amountEur) }}</td>
                   <td class="num">{{ eur(b.estimatedVariableCostEur) }}</td>
                   <td><button (click)="deleteBill(b)">Elimina</button></td>

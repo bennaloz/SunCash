@@ -25,22 +25,26 @@ public sealed record ValuationRowDto(
     decimal? BillPriceEurKwh,
     decimal? SavingsEur,
     decimal? ImportKwh,
-    decimal? ImportCostEur)
+    decimal? ImportCostEur,
+    decimal? ConsumptionKwh)
 {
     /// <summary>Dalla riga di dominio.</summary>
     public static ValuationRowDto From(ValuationRow r) => new(
         r.Interval.StartUtc, r.Interval.Minutes, r.LocalDate, r.LocalLabel, r.Resolution, r.Band,
         Kwh(r.ExportWh), r.ZonalEurMwh, r.PunEurMwh, r.ExportValueEur, Kwh(r.SelfConsumptionWh),
-        r.SelfConsumptionBasis, r.BillPriceEurKwh, r.SavingsEur, Kwh(r.ImportWh), r.ImportCostEur);
+        r.SelfConsumptionBasis, r.BillPriceEurKwh, r.SavingsEur, Kwh(r.ImportWh), r.ImportCostEur, Kwh(r.ConsumptionWh));
 
     internal static decimal? Kwh(long? wh) => wh / 1000m;
 }
 
 /// <summary>Totali di un periodo (ora, giorno, mese, anno).</summary>
+/// <param name="ImportKwh">Prelievi dalla rete; <c>null</c> se nessuna riga del periodo li ha (fornitore o meter che non li dà).</param>
+/// <param name="ConsumptionKwh">Consumo della casa, misurato o dal bilancio; <c>null</c> se nessuna riga lo ha.</param>
+/// <param name="GridIncomplete">Prelievo o consumo mancano in una parte del periodo: i due totali sono parziali.</param>
 public sealed record TotalsDto(
     decimal ExportKwh,
     decimal SelfConsumptionKwh,
-    decimal ImportKwh,
+    decimal? ImportKwh,
     decimal ExportValueEur,
     decimal SavingsEur,
     decimal BenefitEur,
@@ -48,12 +52,16 @@ public sealed record TotalsDto(
     decimal? CapturedPriceEurMwh,
     decimal? AverageZonalEurMwh,
     bool Incomplete,
-    bool SavingsUnavailable)
+    bool SavingsUnavailable,
+    decimal? ConsumptionKwh,
+    bool GridIncomplete)
 {
     /// <summary>Dai totali di dominio.</summary>
     public static TotalsDto From(ValuationTotals t) => new(
-        t.ExportWh / 1000m, t.SelfConsumptionWh / 1000m, t.ImportWh / 1000m, t.ExportValueEur, t.SavingsEur,
-        t.BenefitEur, t.ImportCostEur, t.CapturedPriceEurMwh, t.AverageZonalEurMwh, t.RowsWithoutExport > 0, t.RowsWithoutSavings > 0);
+        t.ExportWh / 1000m, t.SelfConsumptionWh / 1000m, t.HasImport ? t.ImportWh / 1000m : null, t.ExportValueEur, t.SavingsEur,
+        t.BenefitEur, t.ImportCostEur, t.CapturedPriceEurMwh, t.AverageZonalEurMwh, t.RowsWithoutExport > 0, t.RowsWithoutSavings > 0,
+        t.HasConsumption ? t.ConsumptionWh / 1000m : null,
+        (t.HasImport && t.RowsWithoutImport > 0) || (t.HasConsumption && t.RowsWithoutConsumption > 0));
 }
 
 /// <summary>Totali con l'etichetta del periodo.</summary>
@@ -131,8 +139,9 @@ public sealed record TariffDto(
 }
 
 /// <summary>Una bolletta reale con accanto i numeri stimati da SunCash per lo stesso periodo.</summary>
-/// <param name="EstimatedImportKwh">Prelievi misurati dall'impianto nel periodo.</param>
-/// <param name="EstimatedVariableCostEur">Costo variabile stimato dei prelievi (senza quote fisse).</param>
+/// <param name="EstimatedImportKwh">Prelievi misurati dall'impianto nel periodo; <c>null</c> se nel periodo non ce n'è nessuno.</param>
+/// <param name="EstimatedVariableCostEur">Costo variabile stimato dei prelievi (senza quote fisse); <c>null</c> come sopra.</param>
+/// <param name="EstimateIncomplete">I prelievi mancano in una parte del periodo: la stima è parziale.</param>
 public sealed record BillDto(
     DateOnly PeriodFrom,
     DateOnly PeriodTo,
@@ -141,7 +150,8 @@ public sealed record BillDto(
     DataOrigin Origin,
     string? Notes,
     decimal? EstimatedImportKwh,
-    decimal? EstimatedVariableCostEur);
+    decimal? EstimatedVariableCostEur,
+    bool EstimateIncomplete);
 
 /// <summary>Una bolletta in ingresso.</summary>
 public sealed record BillInput(decimal? ImportKwh, decimal AmountEur, string? Notes);

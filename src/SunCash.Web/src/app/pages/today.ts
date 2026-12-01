@@ -27,7 +27,11 @@ import { addDays, fmtEur, fmtEurMwh, fmtKwh, longDate, todayIt, token } from '..
           <div class="card tile export"><h2>Energia immessa</h2><div class="figure">{{ eur(d.totals.exportValueEur) }}</div>
             <div class="sub">{{ kwh(d.totals.exportKwh) }} · {{ mwh(d.totals.capturedPriceEurMwh) }}</div></div>
           <div class="card tile self"><h2>Risparmio da autoconsumo</h2><div class="figure">{{ eur(d.totals.savingsEur) }}</div>
-            <div class="sub">{{ kwh(d.totals.selfConsumptionKwh) }} consumati in casa</div></div>
+            <div class="sub">{{ kwh(d.totals.selfConsumptionKwh) }} autoconsumati</div></div>
+          @if (d.totals.consumptionKwh != null || d.totals.importKwh != null) {
+            <div class="card tile house"><h2>Consumo della casa</h2><div class="figure">{{ kwh(d.totals.consumptionKwh) }}</div>
+              <div class="sub">{{ kwh(d.totals.importKwh) }} prelevati · {{ eur(d.totals.importCostEur) }} costo variabile</div></div>
+          }
         </div>
         @if (missingPrices()) {
           <div class="notice warn">Mancano i prezzi GME in alcuni intervalli: lì l'energia immessa non ha un valore. Vedi «Stato».</div>
@@ -35,6 +39,9 @@ import { addDays, fmtEur, fmtEurMwh, fmtKwh, longDate, todayIt, token } from '..
         @if (d.totals.incomplete) { <div class="notice warn">Mancano dati in alcuni intervalli del giorno: il totale è parziale.</div> }
         @if (d.totals.savingsUnavailable) {
           <div class="notice warn">Il risparmio non è calcolato in alcuni intervalli: manca l'offerta luce, la parte regolata o il consumo della casa. Vedi «Bollette» e «Stato».</div>
+        }
+        @if (d.totals.gridIncomplete) {
+          <div class="notice warn">Il prelievo dalla rete manca in alcune ore (meter non letto): consumo e prelievo del giorno sono parziali.</div>
         }
         @if (hasHourly()) { <div class="notice warn">Alcune ore hanno solo il dato orario: valgono come blocco unico al prezzo dell'ora.</div> }
         <div class="card"><div echarts class="chart" [options]="chart()"></div></div>
@@ -92,6 +99,8 @@ export class TodayPage {
       series: [
         { name: 'Immessa', type: 'bar', stack: 'kwh', data: rows.map(r => r.exportKwh), itemStyle: { color: token('--export') } },
         { name: 'Autoconsumo', type: 'bar', stack: 'kwh', data: rows.map(r => r.selfConsumptionKwh), itemStyle: { color: token('--self') } },
+        { name: 'Prelievo', type: 'bar', stack: 'grid', data: rows.map(r => r.importKwh), itemStyle: { color: token('--import') } },
+        { name: 'Consumo casa', type: 'line', step: 'end', showSymbol: false, data: rows.map(r => r.consumptionKwh), lineStyle: { color: token('--consumption') }, itemStyle: { color: token('--consumption') } },
         { name: 'Prezzo zonale', type: 'line', yAxisIndex: 1, step: 'end', showSymbol: false, data: rows.map(r => r.zonalEurMwh), lineStyle: { color: token('--price') }, itemStyle: { color: token('--price') } },
       ],
     };

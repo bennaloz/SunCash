@@ -11,6 +11,8 @@
   --export: #e8a317;        /* energia immessa e il suo valore */
   --self: #2f9e72;          /* autoconsumo e risparmio */
   --price: #4a6fa5;         /* prezzi di mercato */
+  --import: #c0563f;        /* energia prelevata dalla rete e il suo costo */
+  --consumption: #6b5ca5;   /* consumo della casa */
   --warn-bg: #fff4d6;
   --warn-text: #6b4e00;
   --error-bg: #fde4e1;
@@ -38,6 +40,8 @@
     --export: #f0b232;
     --self: #46b98b;
     --price: #7d9fd3;
+    --import: #e07a63;
+    --consumption: #a596d8;
     --warn-bg: #3a2f10;
     --warn-text: #f5d98a;
     --error-bg: #3d1915;
@@ -80,6 +84,7 @@ a { color: inherit; }
 .tile .sub { color: var(--text-muted); font-size: var(--fs-small); }
 .tile.export .figure { color: var(--export); }
 .tile.self .figure { color: var(--self); }
+.tile.house .figure { color: var(--consumption); }
 
 .notice { border-radius: var(--radius-sm); padding: 8px 12px; font-size: var(--fs-small); }
 .notice.warn { background: var(--warn-bg); color: var(--warn-text); }

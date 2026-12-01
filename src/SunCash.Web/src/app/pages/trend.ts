@@ -8,6 +8,7 @@ import { fmtEur, fmtKwh, shortMonth, todayIt, token } from '../format';
 @Component({
   selector: 'app-trend',
   imports: [NgxEchartsDirective],
+  styles: `.partial { text-decoration: underline dotted; }`,
   template: `
     <div class="page">
       <div class="toolbar">
@@ -20,7 +21,8 @@ import { fmtEur, fmtKwh, shortMonth, todayIt, token } from '../format';
       <div class="card table-wrap">
         <table>
           <thead><tr><th>Mese</th><th class="num">Immessa</th><th class="num">Valore immesso</th><th class="num">Pagato GSE</th>
-            <th class="num">Autoconsumo</th><th class="num">Risparmio</th><th class="num">Totale</th></tr></thead>
+            <th class="num">Autoconsumo</th><th class="num">Risparmio</th><th class="num">Prelievo</th><th class="num">Consumo</th>
+            <th class="num">Totale</th></tr></thead>
           <tbody>
             @for (m of months(); track m.month) {
               <tr>
@@ -30,13 +32,16 @@ import { fmtEur, fmtKwh, shortMonth, todayIt, token } from '../format';
                 <td class="num">{{ eur(m.gsePaymentEur) }}</td>
                 <td class="num">{{ kwh(m.totals.selfConsumptionKwh) }}</td>
                 <td class="num">{{ eur(m.totals.savingsEur) }}</td>
+                <td class="num" [class.partial]="m.totals.gridIncomplete">{{ kwh(m.totals.importKwh) }}</td>
+                <td class="num" [class.partial]="m.totals.gridIncomplete">{{ kwh(m.totals.consumptionKwh) }}</td>
                 <td class="num"><strong>{{ eur(m.totals.benefitEur) }}</strong></td>
               </tr>
             }
           </tbody>
         </table>
       </div>
-      <p class="muted">«Pagato GSE» è l'importo inserito a mano in «Bollette»: confrontato con il valore stimato misura lo scarto fra meter e distributore.</p>
+      <p class="muted">«Pagato GSE» è l'importo inserito a mano in «Bollette»: confrontato con il valore stimato misura lo scarto fra meter e distributore.
+        Prelievo e consumo della casa vengono dal meter; sottolineati a puntini se mancano in una parte del mese, «—» se mancano del tutto.</p>
     </div>
   `,
 })
