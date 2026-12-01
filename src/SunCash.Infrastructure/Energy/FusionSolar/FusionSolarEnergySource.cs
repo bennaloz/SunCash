@@ -8,12 +8,14 @@ using SunCash.Domain.Valuation;
 namespace SunCash.Infrastructure.Energy.FusionSolar;
 
 /// <summary>
-/// Fornitore FusionSolar (cloud Northbound). Prima versione: dati orari di <c>getKpiStationHour</c>;
-/// il dettaglio a 5 minuti del meter (<c>getDevHistoryKpi</c>) è un'estensione successiva.
+/// Fornitore FusionSolar (cloud Northbound): righe orarie di <c>getKpiStationHour</c>, con il prelievo
+/// dalla rete ricavato dai contatori del meter (<c>getDevHistoryKpi</c>), che i KPI orari non danno.
+/// Il consumo della casa Huawei non lo misura: lo ricava il dominio dal bilancio.
 /// </summary>
 public sealed class FusionSolarEnergySource(
     FusionSolarClient client,
     FusionSolarStationLocator station,
+    FusionSolarMeter meter,
     IOptions<FusionSolarOptions> options,
     ILogger<FusionSolarEnergySource> logger) : IEnergySource
 {
@@ -60,6 +62,13 @@ public sealed class FusionSolarEnergySource(
                 }
             }
 
+            if (readings.Count > 0 && o.Meter.Enabled && await ReadMeterAsync(stationCode, localDate, ct) is { } m)
+            {
+                readings = readings.Select(r => m.ImportByHour.TryGetValue(r.Interval.StartUtc, out var wh)
+                    ? r with { ImportWh = wh } : r).ToList();
+                LogMeterCheck(localDate, readings, m);
+            }
+
             LogSelfConsumptionCheck(localDate, readings);
             return EnergyFetchResult.Done(readings);
         }
@@ -71,6 +80,46 @@ public sealed class FusionSolarEnergySource(
         {
             return EnergyFetchResult.Error($"FusionSolar: {ex.Message}");
         }
+    }
+
+    /// <summary>
+    /// Il meter, una chiamata per esecuzione. «Frequenza eccessiva» ferma il job come per i KPI orari; ogni
+    /// altro errore (interfaccia non autorizzata, meter assente, 404) lascia il prelievo vuoto con un avviso
+    /// nel log, così le righe orarie si salvano e la valorizzazione continua.
+    /// </summary>
+    private async Task<MeterDay?> ReadMeterAsync(string stationCode, DateOnly localDate, CancellationToken ct)
+    {
+        try
+        {
+            return await meter.ReadDayAsync(stationCode, localDate, ct);
+        }
+        catch (Exception ex) when (ex is not FusionSolarTooFrequentException &&
+                                   ex is FusionSolarException or HttpRequestException or JsonException)
+        {
+            logger.LogWarning("FusionSolar {Date}: meter non letto, prelievo vuoto ({Message}). Si può disattivare con Energy:FusionSolar:Meter:Enabled=false.",
+                localDate, ex.Message);
+            return null;
+        }
+    }
+
+    /// <summary>
+    /// Ogni giorno nel log: prelievo del meter, e immissione del meter contro quella dei KPI orari.
+    /// Se il contatore «prelievo» coincide con l'immessa, i due contatori sono invertiti (DA VERIFICARE,
+    /// docs/analisi.md: nomi in <c>Energy:FusionSolar:Fields:MeterImport</c> e <c>MeterExport</c>).
+    /// </summary>
+    private void LogMeterCheck(DateOnly localDate, IReadOnlyCollection<EnergyReading> readings, MeterDay m)
+    {
+        var hours = readings.Select(r => r.Interval.StartUtc).ToHashSet();
+        long? kpiExport = readings.All(r => r.ExportWh is not null) ? readings.Sum(r => r.ExportWh!.Value) : null;
+        var meterImport = m.ImportByHour.Where(p => hours.Contains(p.Key)).Sum(p => p.Value);
+        var meterExport = m.ExportByHour.Where(p => hours.Contains(p.Key)).Sum(p => p.Value);
+        logger.LogInformation(
+            "FusionSolar {Date}: meter prelievo {Import} Wh, meter immissione {MeterExport} Wh, immessa dai KPI orari {Export} Wh ({Hours} ore su {Rows} con prelievo)",
+            localDate, meterImport, meterExport, kpiExport, readings.Count(r => r.ImportWh is not null), readings.Count);
+        if (kpiExport is > 0 && Math.Abs(meterImport - kpiExport.Value) < Math.Abs(meterExport - kpiExport.Value))
+            logger.LogWarning(
+                "FusionSolar {Date}: il contatore «prelievo» ({Field}) somiglia all'immessa più di quello «immissione»: i nomi in Energy:FusionSolar:Fields:MeterImport/MeterExport sono probabilmente invertiti.",
+                localDate, options.Value.Fields.MeterImport);
     }
 
     /// <summary>kWh del campo convertiti in Wh; <c>null</c> se il campo non c'è o è vuoto.</summary>

@@ -96,6 +96,7 @@ public static class ServiceCollectionExtensions
                 services.AddSingleton<FusionSolarSession>();
                 services.AddHttpClient<FusionSolarClient>();
                 services.AddScoped<FusionSolarStationLocator>();
+                services.AddScoped<FusionSolarMeter>();
                 services.AddScoped<IEnergySource, FusionSolarEnergySource>();
                 break;
             default:
