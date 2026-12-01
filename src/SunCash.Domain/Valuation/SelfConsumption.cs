@@ -26,6 +26,22 @@ public static class SelfConsumption
 
         return (null, SelfConsumptionBasis.Unavailable);
     }
+
+    /// <summary>
+    /// Consumo della casa in Wh: quello misurato se il fornitore lo dà, altrimenti il bilancio
+    /// prodotta + prelevata − immessa − carica + scarica; <c>null</c> se manca un termine. Serve a mostrare
+    /// il consumo, <b>non</b> cambia la base dell'autoconsumo: un consumo ricavato dal bilancio non è
+    /// <see cref="SelfConsumptionBasis.Measured"/>, che vuole consumo e prelievo misurati entrambi.
+    /// </summary>
+    public static long? HouseConsumptionWh(EnergyTotals e)
+    {
+        if (e.ConsumptionWh is { } measured)
+            return measured;
+        if (e is { ProductionWh: { } production, ImportWh: { } import, ExportWh: { } export,
+                   BatteryChargeWh: { } charge, BatteryDischargeWh: { } discharge })
+            return Math.Max(0, production + import - export - charge + discharge);
+        return null;
+    }
 }
 
 /// <summary>
