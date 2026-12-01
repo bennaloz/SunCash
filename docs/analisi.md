@@ -468,6 +468,8 @@ Orario di pubblicazione degli esiti MGP del giorno dopo: `<DA VERIFICARE: DTF GM
 
 Al primo avvio ogni job riparte da `Sync:StartDate` e avanza un giorno alla volta, aggiornando `sync_state.cursor_utc`. Il backfill del fornitore di energia sta dentro lo stesso limite di chiamate del job ordinario. Per FusionSolar ogni giorno di storico costa una chiamata e se ne fa una all'ora: deciso il 2026-11-06, lo storico va fino al **1° maggio 2026** (`Sync:StartDate`) e si recupera dal giorno più recente indietro, così ottobre e novembre arrivano per primi.
 
+**Rilettura dei giorni già importati** (deciso il 2026-12-01): quando un fornitore impara a dare una grandezza nuova (il prelievo dal meter FusionSolar), i giorni già letti restano senza, perché il job li considera completi da `imported_at`. `POST /api/sync/energy-import/reimport?from=yyyy-MM-dd[&to=yyyy-MM-dd]` (`to` predefinito: oggi) li rimette in coda: porta `imported_at` delle misure del fornitore attivo nel periodo al 1970, senza toccare l'energia. Il job li rilegge poi con le sue regole di sempre (ieri, oggi, storico dal più recente indietro, una chiamata per esecuzione, stop su «frequenza eccessiva»); finché un giorno non è riletto la valorizzazione usa i dati vecchi. È idempotente: ripeterla rimette in coda gli stessi giorni. Non si è scelto di considerare incompleto un giorno senza prelievo: con un meter non autorizzato il job rileggerebbe all'infinito gli stessi giorni invece di avanzare. Il primo uso: dal 2026-10-27, per riempire il prelievo.
+
 ### FusionSolar: sessione e rate limit
 
 - Il client tiene un solo token in memoria e rifà il login solo quando la risposta indica sessione scaduta.
@@ -499,6 +501,7 @@ L'API ASP.NET Core espone letture calcolate dal calcolatore di dominio, più le 
 | `GET /api/summary` | Oggi, ieri, mese corrente, anno corrente, miglior giorno, con le due voci e il totale |
 | `GET /api/sync/status` | Stato dei job da `sync_state`, fornitore attivo e intervalli mancanti |
 | `POST /api/sync/{job}/run` | Avvio manuale di un job, utile durante il backfill |
+| `POST /api/sync/energy-import/reimport?from&to` | Rimette in coda per la rilettura le misure del fornitore attivo nel periodo (vedi «Backfill»); restituisce quante misure |
 | `GET /api/tariffs` · `PUT` / `DELETE /api/tariffs/{validFrom}` | Elenco, inserimento o correzione, cancellazione di un'offerta |
 | `GET /api/regulated-charges` | Parte regolata ARERA caricata dal repo (sola lettura) |
 | `GET /api/bills` · `PUT` / `DELETE /api/bills/{periodFrom}/{periodTo}` | Bollette reali con accanto, per lo stesso periodo, i prelievi misurati e il loro costo variabile stimato (prelievi × prezzo della bolletta, senza quote fisse) |
