@@ -102,6 +102,10 @@ tests/…                      Domain / Infrastructure (WireMock.Net, SQLite su 
   per esecuzione** (`FusionSolar:MaxDaysPerRun`): la seconda a pochi minuti prende «frequenza
   eccessiva». Il job sceglie il giorno per priorità (ieri, oggi, storico dal più recente indietro)
   e su «frequenza eccessiva» **si ferma fino al ciclo successivo**: i retry ravvicinati allungano il blocco.
+  Il prelievo viene dal meter (`getDevList` → `devTypeId` 47, poi **una** `getDevHistoryKpi` per
+  esecuzione, contatori cumulativi a 5 minuti); quale contatore è il prelievo è `<DA VERIFICARE>`
+  (`Fields:MeterImport`/`MeterExport`). Errori del meter diversi da 407 → righe salvate senza prelievo.
+  Il consumo della casa lo ricava solo il dominio dal bilancio e non cambia la base dell'autoconsumo.
 - **GME**: login `/Auth` (JWT) a ogni esecuzione, `RequestData`, `contentResponse` = zip in
   Base64 decompresso in memoria. Il JWT **dura 5 minuti**: su 401 il client rifà il login una volta.
   Quota stretta: **100 connessioni all'ora**, quindi un mese per richiesta e 40 secondi fra due
