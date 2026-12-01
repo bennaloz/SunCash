@@ -88,7 +88,14 @@ Flusso Northbound:
 1. `POST /thirdData/login` con `userName` e `systemCode`; il token torna nell'header `xsrf-token` e va rimandato come `XSRF-TOKEN`.
 2. Elenco impianti per ricavare lo `stationCode`. `getStationList` è deprecato: si usa `stations` (`pageNo`) e, se l'account non è abilitato, `getStationList`. Se `Energy:FusionSolar:StationCode` è vuoto, l'app usa l'unico impianto dell'account e scrive il codice nel log; con più impianti chiede di configurarlo (deciso il 2026-10-28: nella UI SmartPVMS il codice `NE=…` non è facile da trovare). Nomi dei campi della risposta (`plantCode` o `stationCode`): `<DA VERIFICARE: risposta reale>`.
 3. `POST /thirdData/getKpiStationHour` con `stationCodes` e `collectTime` (epoch in millisecondi del giorno): restituisce le righe orarie del giorno.
-4. Per il dettaglio a 15 minuti: `getDevHistoryKpi` sul dispositivo meter, poi aggregazione. **Nella prima versione SunCash legge solo il dato orario** (`getKpiStationHour`): il dettaglio a 5 minuti è un'estensione, da fare quando i nomi dei campi del meter sono verificati su una risposta reale.
+4. **Prelievo dalla rete dal meter** (deciso il 2026-12-01): i KPI orari non lo danno, quindi dopo `getKpiStationHour` il fornitore legge il meter sul punto di scambio.
+   - Id del meter: `Energy:FusionSolar:Meter:DevId`, oppure, se è vuoto, l'unico dispositivo con `devTypeId` 47 («power sensor») che `POST /thirdData/getDevList` (`stationCodes`) restituisce per l'impianto, chiesto una volta per processo e scritto nel log. Con più meter chiede di configurarlo; senza meter il prelievo resta vuoto fino al riavvio.
+   - `POST /thirdData/getDevHistoryKpi` con `devIds`, `devTypeId` 47, `startTime` e `endTime` in millisecondi: il giorno italiano più `Meter:ClosingMargin` (10 minuti), per avere la lettura che chiude l'ultima ora. Risposta attesa: `data[]` con `devId`, `collectTime` e `dataItemMap` a 5 minuti, con i contatori cumulativi in kWh.
+   - Prelievo di un'ora = somma delle differenze fra letture consecutive del contatore, assegnate all'ora della lettura iniziale; un'ora senza letture resta senza prelievo; le differenze negative (contatore azzerato o sostituito) si scartano; Wh = kWh × 1000 arrotondato. Il prelievo va sulle righe orarie già lette, che restano a risoluzione oraria: il dettaglio a 15 minuti dal meter è un'estensione successiva.
+   - Una sola chiamata a `getDevHistoryKpi` per esecuzione, con lo stesso `EndpointThrottle`. Su «frequenza eccessiva» (`407`) il fornitore risponde *riprova al prossimo ciclo* come per i KPI orari; ogni altro errore del meter (interfaccia non autorizzata, nessun meter, HTTP 404) lascia le righe senza prelievo con un avviso nel log, così la valorizzazione continua. `Energy:FusionSolar:Meter:Enabled = false` spegne la lettura.
+   - Il fornitore registra nel log le chiavi di `dataItemMap` del meter una volta per processo e, ogni giorno, prelievo e immissione del meter accanto all'immessa dei KPI orari (`ongrid_power`).
+   - Il consumo della casa Huawei non lo misura (nessun contatore sui carichi): lo ricava il dominio dal bilancio (vedi «Energia autoconsumata»).
+   - I giorni già importati prima del meter restano senza prelievo: il job non rilegge i giorni completi.
 
 Dominio base: il cluster della pagina FusionSolar web dell'utente, ad esempio `https://<cluster>.fusionsolar.huawei.com/thirdData/` (`uni002eu5…` → `eu5`). Verificato il 2026-10-28: con il cluster dell'indirizzo web il login Northbound riesce.
 
@@ -100,7 +107,8 @@ Campi KPI orari di `getKpiStationHour` (in kWh), verificati il 2026-10-28 sulla 
 | Prodotta | `PVYield` | Energia dei pannelli. Non `inverter_power`: è l'uscita dell'inverter, che con una batteria ibrida può comprendere la scarica e nel bilancio la conterebbe due volte |
 | Carica / scarica batteria | `chargeCap` / `dischargeCap` | |
 | Autoconsumo dichiarato | `selfProvide` | Base `Reported`, vedi «Energia autoconsumata». **Comprende la scarica della batteria** (verificato il 2026-11-08 sul log di 17 giorni, dall'11 al 26 ottobre e il 6 novembre): `selfProvide` sta sempre molto sopra prodotta − immessa − carica, e circa 1,7-2,1 kWh al giorno sotto il bilancio prodotta − immessa − carica + scarica. La differenza fissa sono con ogni probabilità le perdite di conversione di inverter e batteria, che il bilancio conta come autoconsumo e FusionSolar no. Il fornitore continua a scrivere nel log i due totali per ogni giorno |
-| Prelievo, consumo | — | Non nei KPI orari dell'impianto: serviranno i KPI del meter (`getDevHistoryKpi`) per il confronto con le bollette |
+| Prelievo | meter, `reverse_active_cap` (`getDevHistoryKpi`) | Non nei KPI orari dell'impianto: viene dal contatore cumulativo del meter (punto 4 del flusso). Convenzione Huawei: potenza attiva positiva = immissione, quindi `active_cap` (energia attiva positiva) = immessa e `reverse_active_cap` (negativa) = prelevata. `<DA VERIFICARE: orientamento dei due contatori sulla prima risposta reale>`: il fornitore scrive ogni giorno nel log il delta del contatore «immissione» (`MeterExport`, `active_cap`) accanto alla somma di `ongrid_power`; se coincide invece il contatore «prelievo», i nomi sono invertiti e si scambiano in `Fields:MeterImport` / `Fields:MeterExport`. Nomi delle chiavi del meter: `<DA VERIFICARE: risposta reale>` |
+| Consumo della casa | — | Non misurato da Huawei: lo ricava il dominio dal bilancio con il prelievo del meter |
 
 I nomi restano configurabili (`Energy:FusionSolar:Fields`). Senza smart meter sul punto di scambio l'energia immessa non è disponibile e l'app non ha senso.
 
@@ -207,6 +215,8 @@ C_q = Pr_q + I_q - E_q - Ch_q + Dis_q
 ```
 
 `Ch_q` e `Dis_q` sono l'energia caricata e scaricata dalla batteria. Sottraendo il prelievo, `I_q` si elide: l'autoconsumo dal bilancio è `A_q = Pr_q - E_q - Ch_q + Dis_q` e **non serve conoscere il prelievo** (FusionSolar orario non lo dà).
+
+**Consumo della casa mostrato** (deciso il 2026-12-01): ogni riga porta anche il consumo della casa, calcolato solo dal dominio (`SelfConsumption.HouseConsumptionWh`): quello misurato se il fornitore lo dà, altrimenti il bilancio `C_q` qui sopra con il prelievo misurato; vuoto se manca un termine. Serve a mostrare consumo e prelievo e **non cambia la base dell'autoconsumo**: un consumo ricavato dal bilancio non è `Measured` (che vuole consumo e prelievo misurati entrambi), quindi con FusionSolar la base resta `Reported` (`selfProvide`) e il risparmio non cambia. Per questo consumo − prelievo non coincide con l'autoconsumo mostrato: la differenza sono le perdite di inverter e batteria (circa 1,7-2,1 kWh al giorno, vedi «Primo fornitore»). Nei totali, prelievo e consumo sono vuoti (non zero) se nessuna riga del periodo li ha, e marcati come parziali se mancano in una parte.
 
 L'ordine delle fonti, deciso il 2026-10-28:
 
@@ -464,7 +474,8 @@ Al primo avvio ogni job riparte da `Sync:StartDate` e avanza un giorno alla volt
 - Ogni endpoint ha un proprio limitatore (`System.Threading.RateLimiting`) configurabile da `Energy:FusionSolar:MinIntervalPerEndpoint`.
 - Le risposte hanno `success` e `failCode`: il client li controlla sempre, anche con HTTP 200. `305` = sessione scaduta (rifare il login), `407` = frequenza eccessiva, `401` = interfaccia non autorizzata per l'account. Fonte: l'integrazione open source [HomeAssistant-FusionSolar](https://github.com/tijsverkoyen/homeassistant-fusionsolar), non la documentazione Huawei: `<DA VERIFICARE: tabella failCode della Northbound Interface Reference>`.
 - L'elenco impianti: `getStationList` è deprecato; l'integrazione citata usa `/thirdData/stations` con `pageNo`. I nomi dei campi KPI sono configurabili (`Energy:FusionSolar:Fields`) e il client registra nel log le chiavi che riceve, così si verificano sulla prima risposta reale.
-- Su frequenza eccessiva il fornitore risponde *riprova al prossimo ciclo* e il job si ferma, invece di riprovare subito, perché i retry ravvicinati allungano il blocco.
+- Su frequenza eccessiva il fornitore risponde *riprova al prossimo ciclo* e il job si ferma, invece di riprovare subito, perché i retry ravvicinati allungano il blocco. Vale anche per `getDevList` e `getDevHistoryKpi` del meter: un'esecuzione fa al massimo una chiamata a `getKpiStationHour` e una a `getDevHistoryKpi` (più `getDevList` la prima volta). `<DA VERIFICARE: se il limite di frequenza di getDevHistoryKpi regge una chiamata all'ora>`.
+- I corpi JSON si mandano serializzati, con `Content-Length` (`StringContent`), non «chunked» come fa `JsonContent`: in un'altra app un server simile li ha letti vuoti.
 
 ### GME
 
@@ -481,7 +492,7 @@ L'API ASP.NET Core espone letture calcolate dal calcolatore di dominio, più le 
 
 | Endpoint | Restituisce |
 | --- | --- |
-| `GET /api/valuation/day/{date}` | 96 righe a 15 minuti (92 o 100 nei giorni del cambio d'ora): kWh immessi, prezzo zonale, PUN, euro dell'immesso, kWh autoconsumati, prezzo bolletta, euro risparmiati, risoluzione e base dell'autoconsumo usate |
+| `GET /api/valuation/day/{date}` | 96 righe a 15 minuti (92 o 100 nei giorni del cambio d'ora): kWh immessi, prezzo zonale, PUN, euro dell'immesso, kWh autoconsumati, prezzo bolletta, euro risparmiati, kWh prelevati e loro costo variabile, consumo della casa, risoluzione e base dell'autoconsumo usate |
 | `GET /api/valuation/hours?from&to` | Righe orarie aggregate |
 | `GET /api/valuation/days?from&to` | Totali giornalieri: kWh immessi e autoconsumati, euro dell'immesso, euro risparmiati, prezzo medio ponderato |
 | `GET /api/valuation/months?year` | Totali mensili con confronto `gse_payments` |
@@ -499,9 +510,9 @@ Le date nei parametri sono in ora italiana (`yyyy-MM-dd`); l'API le converte in 
 
 ### Schermate
 
-1. **Oggi**: barre per quarto d'ora o per ora dei kWh immessi e autoconsumati, linea del prezzo zonale sull'asse secondario, totale in euro del giorno diviso fra immesso e risparmio.
+1. **Oggi**: barre per quarto d'ora o per ora dei kWh immessi e autoconsumati, barre del prelievo e linea del consumo della casa, linea del prezzo zonale sull'asse secondario, totale in euro del giorno diviso fra immesso e risparmio, e un riquadro con consumo della casa, prelievo e suo costo variabile.
 2. **Calendario**: mese a griglia con il beneficio di ogni giorno; un clic apre il dettaglio del giorno.
-3. **Andamento**: beneficio mensile dell'anno e cumulato, con le due voci separate e i pagamenti GSE affiancati quando presenti.
+3. **Andamento**: beneficio mensile dell'anno e cumulato, con le due voci separate e i pagamenti GSE affiancati quando presenti; nella tabella anche prelievo e consumo della casa del mese.
 4. **Prezzo catturato**: prezzo medio ponderato ottenuto dall'impianto contro media del prezzo zonale, per capire quanto pesa produrre nelle ore centrali. Si calcola solo sull'energia che ha un prezzo: senza prezzi è sconosciuto, non zero.
 5. **Bollette**: offerte luce inserite con i periodi di validità e modulo per aggiungerne una; bollette reali affiancate a quelle stimate, per vedere se il modello della tariffa regge.
 6. **Stato**: esito dei job, fornitore attivo, intervalli mancanti, pulsante di sincronizzazione manuale.
@@ -524,7 +535,8 @@ La configurazione usa le opzioni tipizzate di .NET (`IOptions<T>` con validazion
       "SystemCode": "<segreto>",
       "StationCode": "<da ricavare al primo login>",
       "MinIntervalPerEndpoint": "00:05:00",
-      "MaxDaysPerRun": 1
+      "MaxDaysPerRun": 1,
+      "Meter": { "Enabled": true, "DevId": "<facoltativo: id del meter>", "ClosingMargin": "00:10:00" }
     }
   },
   "Gme": {
@@ -566,6 +578,7 @@ Prerequisiti:
 - [ ] Verificare che ci sia lo smart meter sul punto di scambio e che FusionSolar mostri l'energia immessa, il consumo della casa e i flussi della batteria
 - [ ] Recuperare dalla convenzione GSE il regime (prezzo zonale o PMG) e la granularità di valorizzazione
 - [ ] Recuperare dall'ultima bolletta tipo di offerta, prezzi dell'energia, perdite, quota variabile di trasporto e oneri, accise e IVA
+- [ ] Sul primo dato reale del meter (log del 1° giorno con il meter): verificare le chiavi di `getDevHistoryKpi` e l'orientamento dei contatori (`reverse_active_cap` = prelievo?) confrontando il delta del contatore «immissione» con `ongrid_power`
 - [ ] Salvare una risposta reale di `getKpiStationHour` e uno zip reale del GME nella cartella locale tests/fixtures.local/, da cui ricavare le fixture anonimizzate e sintetiche
 
 Decisioni prese:
