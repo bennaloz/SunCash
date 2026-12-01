@@ -136,6 +136,24 @@ public class ValuationApiTests
         Assert.False(totals.GetProperty("gridIncomplete").GetBoolean());
     }
 
+    [Fact]
+    public async Task La_rilettura_rimette_in_coda_le_misure_del_periodo()
+    {
+        await using var factory = new SunCashFactory();
+        await SeedQuarterDataAsync(factory, new DateOnly(2026, 6, 17));
+        await SeedQuarterDataAsync(factory, new DateOnly(2026, 6, 18));
+        using var client = factory.CreateClient();
+
+        var response = await client.PostAsync("/api/sync/energy-import/reimport?from=2026-06-18&to=2026-06-18", null);
+        response.EnsureSuccessStatusCode();
+        using var json = JsonDocument.Parse(await response.Content.ReadAsStringAsync());
+
+        Assert.Equal(96, json.RootElement.GetProperty("markedReadings").GetInt32());
+        Assert.Equal("fusionsolar-cloud", json.RootElement.GetProperty("source").GetString());
+        var bad = await client.PostAsync("/api/sync/energy-import/reimport?from=2026-06-18&to=2026-06-17", null);
+        Assert.Equal(HttpStatusCode.BadRequest, bad.StatusCode);
+    }
+
     private static async Task PutTariffAsync(HttpClient client, string validFrom, decimal price)
     {
         var response = await client.PutAsJsonAsync($"/api/tariffs/{validFrom}",

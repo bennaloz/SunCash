@@ -84,6 +84,49 @@ public class EnergyImportJobTests
         Assert.Equal(2, await context.EnergyReadings.CountAsync());
     }
 
+    [Fact]
+    public async Task I_giorni_rimessi_in_coda_si_rileggono_dal_piu_recente_una_chiamata_alla_volta()
+    {
+        var source = new FakeSource();
+        await using var db = await TestDatabase.CreateAsync();
+        await RunAsync(db, source); // storico completo
+        source.Requested.Clear();
+        _clock.Advance(TimeSpan.FromHours(1));
+
+        int marked;
+        await using (var context = db.NewContext())
+            marked = await new EnergyReadingStore(context, _clock).MarkForReimportAsync("finto", new DateOnly(2026, 10, 25), new DateOnly(2026, 10, 26), CancellationToken.None);
+        var limited = new FakeSource { MaxDaysPerRun = 1 };
+        for (var run = 0; run < 3; run++)
+        {
+            await RunAsync(db, limited);
+            _clock.Advance(TimeSpan.FromHours(1));
+        }
+
+        Assert.Equal(2, marked);
+        Assert.Equal(["10-26", "10-25", "10-28"], limited.Requested.Select(d => d.ToString("MM-dd")));
+        await using var check = db.NewContext();
+        Assert.Equal(Start, (await check.SyncState.SingleAsync()).Cursor);
+        Assert.Equal(5, await check.EnergyReadings.CountAsync()); // l'energia non si cancella
+    }
+
+    [Fact]
+    public async Task Rimettere_in_coda_due_volte_e_lo_stesso_e_non_tocca_altri_fornitori()
+    {
+        await using var db = await TestDatabase.CreateAsync();
+        await RunAsync(db, new FakeSource());
+        await using var context = db.NewContext();
+        var store = new EnergyReadingStore(context, _clock);
+
+        var first = await store.MarkForReimportAsync("finto", Start, new DateOnly(2026, 10, 28), CancellationToken.None);
+        var second = await store.MarkForReimportAsync("finto", Start, new DateOnly(2026, 10, 28), CancellationToken.None);
+        var other = await store.MarkForReimportAsync("altro", Start, new DateOnly(2026, 10, 28), CancellationToken.None);
+
+        Assert.Equal(5, first);
+        Assert.Equal(first, second);
+        Assert.Equal(0, other);
+    }
+
     private async Task<SyncOutcome> RunAsync(TestDatabase db, IEnergySource source)
     {
         await using var context = db.NewContext();

@@ -166,3 +166,6 @@ public sealed record SyncJobStatusDto(string Job, string? Source, DateTimeOffset
 /// <summary>Stato complessivo della sincronizzazione.</summary>
 /// <param name="DaysWithGaps">Giorni recenti con quarti d'ora senza energia o senza prezzo.</param>
 public sealed record SyncStatusDto(string ActiveSource, IReadOnlyList<SyncJobStatusDto> Jobs, IReadOnlyList<DateOnly> DaysWithGaps, bool RegulatedChargesMissing);
+
+/// <summary>Esito della richiesta di rilettura: le misure rimesse in coda per il job <c>energy-import</c>.</summary>
+public sealed record ReimportDto(string Source, DateOnly From, DateOnly To, int MarkedReadings);
