@@ -1,4 +1,5 @@
 using System.Net.Http.Json;
+using System.Text;
 using System.Text.Json;
 using Microsoft.Extensions.Options;
 using SunCash.Infrastructure.Http;
@@ -48,8 +49,8 @@ public sealed class FusionSolarClient(
     {
         var o = options.Value;
         await throttle.WaitTurnAsync("fusionsolar:login", o.MinIntervalPerEndpoint, ct);
-        using var response = await http.PostAsJsonAsync(new Uri(o.BaseUrl!, "login"),
-            new { userName = o.UserName, systemCode = o.SystemCode }, ct);
+        using var response = await http.PostAsync(new Uri(o.BaseUrl!, "login"),
+            Json(new { userName = o.UserName, systemCode = o.SystemCode }), ct);
         response.EnsureSuccessStatusCode();
 
         var json = await response.Content.ReadFromJsonAsync<JsonElement>(ct);
@@ -66,13 +67,20 @@ public sealed class FusionSolarClient(
         await throttle.WaitTurnAsync($"fusionsolar:{endpoint}", options.Value.MinIntervalPerEndpoint, ct);
         using var request = new HttpRequestMessage(HttpMethod.Post, new Uri(options.Value.BaseUrl!, endpoint))
         {
-            Content = JsonContent.Create(body),
+            Content = Json(body),
         };
         request.Headers.Add("XSRF-TOKEN", token);
         using var response = await http.SendAsync(request, ct);
         response.EnsureSuccessStatusCode();
         return await response.Content.ReadFromJsonAsync<JsonElement>(ct);
     }
+
+    /// <summary>
+    /// Corpo JSON già serializzato, con <c>Content-Length</c>. <c>JsonContent</c> lo manderebbe «chunked»,
+    /// senza lunghezza, e c'è chi lo legge vuoto.
+    /// </summary>
+    private static StringContent Json(object body) =>
+        new(JsonSerializer.Serialize(body), Encoding.UTF8, "application/json");
 
     private static string Message(JsonElement json) =>
         json.TryGetProperty("message", out var m) && m.ValueKind == JsonValueKind.String ? m.GetString() ?? "" :
@@ -87,6 +95,12 @@ public sealed class FusionSolarSession
 
     /// <summary>Codice dell'impianto trovato da <see cref="FusionSolarStationLocator"/>, se non configurato.</summary>
     public string? StationCode { get; set; }
+
+    /// <summary>Id del meter trovato da <see cref="FusionSolarMeter"/>, se non configurato.</summary>
+    public string? MeterDevId { get; set; }
+
+    /// <summary>Vero se <c>getDevList</c> ha già detto che l'impianto non ha un meter: non si richiede fino al riavvio.</summary>
+    public bool MeterMissing { get; set; }
 }
 
 /// <summary>Errore restituito da FusionSolar.</summary>

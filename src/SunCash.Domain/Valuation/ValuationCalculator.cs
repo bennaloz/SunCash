@@ -104,7 +104,8 @@ public static class ValuationCalculator
             billPrice,
             selfWh is { } s && billPrice is { } t ? s / 1000m * t : null,
             energy?.ImportWh,
-            energy?.ImportWh is { } imp && billPrice is { } t2 ? imp / 1000m * t2 : null);
+            energy?.ImportWh is { } imp && billPrice is { } t2 ? imp / 1000m * t2 : null,
+            energy is null ? null : SelfConsumption.HouseConsumptionWh(energy));
     }
 
     /// <summary>Prezzo MGP della zona per l'intervallo: a 15 minuti se c'è e l'intervallo è un

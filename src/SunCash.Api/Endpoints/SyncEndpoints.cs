@@ -38,6 +38,17 @@ public static class SyncEndpoints
             return Results.Ok(new SyncStatusDto(source.Id, jobs, gaps, (await manual.RegulatedChargesAsync(ct)).Count == 0));
         });
 
+        // Rilettura dei giorni già importati, ad esempio quando il fornitore impara a dare il prelievo.
+        group.MapPost("/energy-import/reimport", async (DateOnly from, DateOnly? to, IEnergySource source,
+            EnergyReadingStore readings, TimeProvider clock, CancellationToken ct) =>
+        {
+            var until = to ?? ItalianTime.LocalDate(clock.GetUtcNow());
+            if (until < from)
+                return Results.BadRequest("«to» viene prima di «from».");
+            var marked = await readings.MarkForReimportAsync(source.Id, from, until, ct);
+            return Results.Ok(new ReimportDto(source.Id, from, until, marked));
+        });
+
         group.MapPost("/{job}/run", async (string job, SyncJobRunner runner, CancellationToken ct) =>
             await runner.RunAsync(job, ct) is { } outcome ? Results.Ok(outcome) : Results.NotFound());
     }

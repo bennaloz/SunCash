@@ -46,6 +46,20 @@ public sealed class EnergyReadingStore(SunCashDbContext db, TimeProvider clock)
             .ToDictionary(g => g.Key, g => g.Max(r => r.ImportedAt));
     }
 
+    /// <summary>
+    /// Rimette in coda per la rilettura i giorni italiani [from, to] del fornitore: <c>imported_at</c> torna
+    /// al 1970, l'energia resta. Il job li vede incompleti e li rilegge con le sue regole
+    /// (docs/analisi.md, «Backfill»). Idempotente. Restituisce quante misure ha toccato.
+    /// </summary>
+    public Task<int> MarkForReimportAsync(string source, DateOnly from, DateOnly to, CancellationToken ct)
+    {
+        var fromUtc = ItalianTime.DayBoundsUtc(from).StartUtc;
+        var toUtc = ItalianTime.DayBoundsUtc(to).EndUtc;
+        return db.EnergyReadings
+            .Where(r => r.Source == source && r.TsUtc >= fromUtc && r.TsUtc < toUtc)
+            .ExecuteUpdateAsync(u => u.SetProperty(r => r.ImportedAt, DateTimeOffset.UnixEpoch), ct);
+    }
+
     /// <summary>Le misure che iniziano nell'intervallo [from, to), di qualunque fornitore.</summary>
     public async Task<IReadOnlyList<EnergyReading>> ListAsync(DateTimeOffset fromUtc, DateTimeOffset toUtc, CancellationToken ct)
     {

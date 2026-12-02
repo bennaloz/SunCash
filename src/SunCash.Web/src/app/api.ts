@@ -6,7 +6,8 @@ import { firstValueFrom } from 'rxjs';
 export interface Totals {
   exportKwh: number;
   selfConsumptionKwh: number;
-  importKwh: number;
+  /** null se nessun intervallo del periodo ha il prelievo (fornitore o meter che non lo dà). */
+  importKwh: number | null;
   exportValueEur: number;
   savingsEur: number;
   benefitEur: number;
@@ -15,6 +16,10 @@ export interface Totals {
   averageZonalEurMwh: number | null;
   incomplete: boolean;
   savingsUnavailable: boolean;
+  /** Consumo della casa, misurato o dal bilancio; null se nessun intervallo lo ha. */
+  consumptionKwh: number | null;
+  /** Prelievo o consumo mancano in una parte del periodo. */
+  gridIncomplete: boolean;
 }
 
 /** Una riga di valorizzazione: etichetta italiana già pronta, niente conversioni di fuso qui. */
@@ -33,6 +38,9 @@ export interface ValuationRow {
   selfConsumptionBasis: 'Measured' | 'Reported' | 'Balance' | 'Unavailable';
   billPriceEurKwh: number | null;
   savingsEur: number | null;
+  importKwh: number | null;
+  importCostEur: number | null;
+  consumptionKwh: number | null;
 }
 
 export interface DayValuation { date: string; totals: Totals; rows: ValuationRow[]; }
@@ -77,6 +85,8 @@ export interface Bill {
   notes: string | null;
   estimatedImportKwh: number | null;
   estimatedVariableCostEur: number | null;
+  /** I prelievi mancano in una parte del periodo: la stima è parziale. */
+  estimateIncomplete: boolean;
 }
 
 export interface GsePayment { month: string; amountEur: number; notes: string | null; }

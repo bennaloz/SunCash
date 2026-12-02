@@ -7,6 +7,8 @@ namespace SunCash.Domain.Valuation;
 /// Una riga di valorizzazione: un quarto d'ora, o un'ora intera se c'è solo il dato orario.
 /// Gli euro non si arrotondano qui: si arrotonda solo in presentazione. <see cref="ImportCostEur"/> è
 /// il costo variabile dei prelievi, per confrontare la bolletta stimata con quella reale.
+/// <see cref="ConsumptionWh"/> è il consumo della casa, misurato o dal bilancio
+/// (<see cref="SelfConsumption.HouseConsumptionWh"/>).
 /// </summary>
 public sealed record ValuationRow(
     Interval Interval,
@@ -24,4 +26,5 @@ public sealed record ValuationRow(
     decimal? BillPriceEurKwh,
     decimal? SavingsEur,
     long? ImportWh,
-    decimal? ImportCostEur);
+    decimal? ImportCostEur,
+    long? ConsumptionWh);

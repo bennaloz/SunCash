@@ -91,6 +91,69 @@ public class ValuationApiTests
             .Single(j => j.GetProperty("job").GetString() == "energy-import").GetProperty("cursorKind").GetString());
     }
 
+    [Fact]
+    public async Task Il_giorno_riporta_prelievo_e_consumo_della_casa_per_riga_e_nei_totali()
+    {
+        await using var factory = new SunCashFactory();
+        var day = new DateOnly(2026, 6, 17);
+        var (start, _) = ItalianTime.DayBoundsUtc(day);
+        using (var scope = factory.Services.CreateScope())
+        {
+            // Righe orarie come le dà FusionSolar: niente consumo, prelievo dal meter solo nelle prime due ore.
+            await scope.ServiceProvider.GetRequiredService<EnergyReadingStore>().UpsertAsync(
+                Enumerable.Range(0, 24).Select(h => new EnergyReading(new Interval(start.AddHours(h), 60), "fusionsolar-cloud",
+                    ExportWh: 100, ImportWh: h < 2 ? 300 : null, ProductionWh: 1000, ConsumptionWh: null,
+                    BatteryChargeWh: 200, BatteryDischargeWh: 50, SelfConsumptionWh: 600)), CancellationToken.None);
+        }
+
+        using var client = factory.CreateClient();
+        using var json = JsonDocument.Parse(await client.GetStringAsync("/api/valuation/day/2026-06-17"));
+
+        var rows = json.RootElement.GetProperty("rows").EnumerateArray().ToList();
+        // 1000 + 300 − 100 − 200 + 50 = 1050
+        Assert.Equal(1.05m, rows[0].GetProperty("consumptionKwh").GetDecimal());
+        Assert.Equal(0.3m, rows[0].GetProperty("importKwh").GetDecimal());
+        Assert.Equal("Reported", rows[0].GetProperty("selfConsumptionBasis").GetString());
+        Assert.Equal(JsonValueKind.Null, rows[2].GetProperty("consumptionKwh").ValueKind);
+        var totals = json.RootElement.GetProperty("totals");
+        Assert.Equal(0.6m, totals.GetProperty("importKwh").GetDecimal());
+        Assert.Equal(2.1m, totals.GetProperty("consumptionKwh").GetDecimal());
+        Assert.True(totals.GetProperty("gridIncomplete").GetBoolean());
+    }
+
+    [Fact]
+    public async Task Senza_prelievo_i_totali_lo_lasciano_vuoto_invece_di_dire_zero()
+    {
+        await using var factory = new SunCashFactory();
+        await SeedQuarterDataAsync(factory, new DateOnly(2026, 6, 17), import: null);
+        using var client = factory.CreateClient();
+
+        using var json = JsonDocument.Parse(await client.GetStringAsync("/api/valuation/day/2026-06-17"));
+
+        var totals = json.RootElement.GetProperty("totals");
+        Assert.Equal(JsonValueKind.Null, totals.GetProperty("importKwh").ValueKind);
+        Assert.Equal(JsonValueKind.Null, totals.GetProperty("consumptionKwh").ValueKind);
+        Assert.False(totals.GetProperty("gridIncomplete").GetBoolean());
+    }
+
+    [Fact]
+    public async Task La_rilettura_rimette_in_coda_le_misure_del_periodo()
+    {
+        await using var factory = new SunCashFactory();
+        await SeedQuarterDataAsync(factory, new DateOnly(2026, 6, 17));
+        await SeedQuarterDataAsync(factory, new DateOnly(2026, 6, 18));
+        using var client = factory.CreateClient();
+
+        var response = await client.PostAsync("/api/sync/energy-import/reimport?from=2026-06-18&to=2026-06-18", null);
+        response.EnsureSuccessStatusCode();
+        using var json = JsonDocument.Parse(await response.Content.ReadAsStringAsync());
+
+        Assert.Equal(96, json.RootElement.GetProperty("markedReadings").GetInt32());
+        Assert.Equal("fusionsolar-cloud", json.RootElement.GetProperty("source").GetString());
+        var bad = await client.PostAsync("/api/sync/energy-import/reimport?from=2026-06-18&to=2026-06-17", null);
+        Assert.Equal(HttpStatusCode.BadRequest, bad.StatusCode);
+    }
+
     private static async Task PutTariffAsync(HttpClient client, string validFrom, decimal price)
     {
         var response = await client.PutAsJsonAsync($"/api/tariffs/{validFrom}",
@@ -114,12 +177,12 @@ public class ValuationApiTests
     }
 
     /// <summary>100 Wh immessi in ogni quarto d'ora del giorno, con prezzo a 15 minuti.</summary>
-    private static async Task SeedQuarterDataAsync(SunCashFactory factory, DateOnly day)
+    private static async Task SeedQuarterDataAsync(SunCashFactory factory, DateOnly day, long? import = 0)
     {
         using var scope = factory.Services.CreateScope();
         var quarters = ItalianTime.QuarterStartsUtc(day);
         await scope.ServiceProvider.GetRequiredService<EnergyReadingStore>().UpsertAsync(
-            quarters.Select(q => new EnergyReading(new Interval(q, 15), "fusionsolar-cloud", 100, 0, 100, 0, 0, 0)), CancellationToken.None);
+            quarters.Select(q => new EnergyReading(new Interval(q, 15), "fusionsolar-cloud", 100, import, 100, import is null ? null : 0, 0, 0)), CancellationToken.None);
         await scope.ServiceProvider.GetRequiredService<MarketPriceStore>().UpsertAsync(
             quarters.Select(q => new MarketPrice(new Interval(q, 15), MarketPrice.Mgp, "NORD", 100m)), CancellationToken.None);
     }

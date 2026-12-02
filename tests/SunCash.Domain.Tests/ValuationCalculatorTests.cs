@@ -328,10 +328,107 @@ public class ValuationTotalsTests
     {
         var t0 = new DateTimeOffset(2026, 6, 17, 10, 0, 0, TimeSpan.Zero);
         ValuationRow Row(int minutes, decimal price) => new(new Interval(t0, minutes), Resolution.Quarter, new DateOnly(2026, 6, 17),
-            "12:00", TariffBand.F1, 0, price, null, 0, null, null, SelfConsumptionBasis.Unavailable, null, null, null, null);
+            "12:00", TariffBand.F1, 0, price, null, 0, null, null, SelfConsumptionBasis.Unavailable, null, null, null, null, null);
 
         var totals = ValuationTotals.Of([Row(60, 100m), Row(15, 200m)]);
 
         Assert.Equal((100m * 60 + 200m * 15) / 75, totals.AverageZonalEurMwh);
     }
+}
+
+public class HouseConsumptionTests
+{
+    private static readonly DateTimeOffset Noon = new(2026, 6, 17, 10, 0, 0, TimeSpan.Zero);
+
+    [Fact]
+    public void Senza_consumo_misurato_lo_ricava_dal_bilancio_con_il_prelievo()
+    {
+        // prodotta 2000 + prelevata 300 − immessa 800 − carica 500 + scarica 100 = 1100
+        var row = HourRow(new EnergyReading(new Interval(Noon, 60), "test", 800, 300, 2000, null, 500, 100, 750));
+
+        Assert.Equal(1100, row.ConsumptionWh);
+        Assert.Equal(300, row.ImportWh);
+    }
+
+    [Fact]
+    public void Il_consumo_dal_bilancio_non_cambia_la_base_dell_autoconsumo()
+    {
+        var row = HourRow(new EnergyReading(new Interval(Noon, 60), "test", 800, 300, 2000, null, 500, 100, 750));
+
+        Assert.Equal(SelfConsumptionBasis.Reported, row.SelfConsumptionBasis);
+        Assert.Equal(750, row.SelfConsumptionWh);
+    }
+
+    [Fact]
+    public void Con_il_consumo_misurato_usa_quello()
+    {
+        var row = HourRow(new EnergyReading(new Interval(Noon, 60), "test", 800, 300, 2000, 1500, 500, 100));
+
+        Assert.Equal(1500, row.ConsumptionWh);
+        Assert.Equal(SelfConsumptionBasis.Measured, row.SelfConsumptionBasis);
+    }
+
+    [Fact]
+    public void Senza_prelievo_il_consumo_resta_vuoto()
+    {
+        var row = HourRow(new EnergyReading(new Interval(Noon, 60), "test", 800, null, 2000, null, 500, 100, 750));
+
+        Assert.Null(row.ConsumptionWh);
+        Assert.Equal(750, row.SelfConsumptionWh);
+    }
+
+    [Theory]
+    [InlineData("2026-03-29", 23)]
+    [InlineData("2026-10-25", 25)]
+    public void Nei_giorni_del_cambio_d_ora_somma_tutte_le_ore(string date, int hours)
+    {
+        var day = DateOnly.Parse(date);
+        var (start, _) = ItalianTime.DayBoundsUtc(day);
+        var readings = Enumerable.Range(0, hours)
+            .Select(h => new EnergyReading(new Interval(start.AddHours(h), 60), "test", 0, 400, 0, null, 0, 0, 0))
+            .ToList();
+
+        var rows = ValuationCalculator.ForDay(Input(day, readings));
+        var totals = ValuationTotals.Of(rows);
+
+        Assert.Equal(hours, rows.Count);
+        Assert.Equal(400L * hours, totals.ConsumptionWh);
+        Assert.Equal(400L * hours, totals.ImportWh);
+        Assert.True(totals.HasImport);
+        Assert.Equal(0, totals.RowsWithoutImport);
+    }
+
+    [Fact]
+    public void I_totali_contano_le_righe_senza_prelievo()
+    {
+        var readings = new List<EnergyReading>
+        {
+            new(new Interval(Noon, 60), "test", 0, 400, 0, null, 0, 0, 0),
+            new(new Interval(Noon.AddHours(1), 60), "test", 0, null, 0, null, 0, 0, 0),
+        };
+
+        var totals = ValuationTotals.Of(ValuationCalculator.ForDay(Input(new DateOnly(2026, 6, 17), readings)));
+
+        Assert.True(totals.HasImport);
+        Assert.Equal(400, totals.ImportWh);
+        Assert.Equal(totals.Rows - 1, totals.RowsWithoutImport);
+        Assert.Equal(totals.Rows - 1, totals.RowsWithoutConsumption);
+    }
+
+    [Fact]
+    public void Senza_nessun_prelievo_i_totali_lo_dicono()
+    {
+        var readings = new List<EnergyReading> { new(new Interval(Noon, 60), "test", 0, null, 0, null, 0, 0, 0) };
+
+        var totals = ValuationTotals.Of(ValuationCalculator.ForDay(Input(new DateOnly(2026, 6, 17), readings)));
+
+        Assert.False(totals.HasImport);
+        Assert.False(totals.HasConsumption);
+    }
+
+    private static ValuationRow HourRow(EnergyReading reading) =>
+        ValuationCalculator.ForDay(Input(new DateOnly(2026, 6, 17), [reading])).Single(r => r.Interval.StartUtc == reading.Interval.StartUtc);
+
+    private static ValuationInput Input(DateOnly day, IReadOnlyList<EnergyReading> readings) =>
+        new(day, "NORD", ValuationRegime.RidZonale, null, readings, [], [], [], null);
 }

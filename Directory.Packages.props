@@ -17,6 +17,8 @@
     <PackageVersion Include="Microsoft.NET.Test.Sdk" Version="17.14.1" />
     <PackageVersion Include="xunit" Version="2.9.3" />
     <PackageVersion Include="WireMock.Net" Version="2.19.0" />
+    <!-- Dipendenza transitiva di WireMock.Net: la 2.3.0 ha una vulnerabilità nota (GHSA-6527-9fp8-r4x6). -->
+    <PackageVersion Include="Microsoft.AspNetCore.WebUtilities" Version="2.3.14" />
     <PackageVersion Include="xunit.runner.visualstudio" Version="3.1.4" />
   </ItemGroup>
 </Project>

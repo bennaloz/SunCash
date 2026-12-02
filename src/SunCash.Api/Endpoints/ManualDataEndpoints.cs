@@ -37,7 +37,8 @@ public static class ManualDataEndpoints
             {
                 var totals = ValuationTotals.Of((await reader.ForDaysAsync(b.PeriodFrom, b.PeriodTo, ct)).SelectMany(d => d.Rows));
                 list.Add(new BillDto(b.PeriodFrom, b.PeriodTo, b.ImportKwh, b.AmountEur, b.Origin, b.Notes,
-                    totals.ImportWh / 1000m, totals.ImportCostEur));
+                    totals.HasImport ? totals.ImportWh / 1000m : null, totals.HasImport ? totals.ImportCostEur : null,
+                    totals.HasImport && totals.RowsWithoutImport > 0));
             }
 
             return Results.Ok(list);
