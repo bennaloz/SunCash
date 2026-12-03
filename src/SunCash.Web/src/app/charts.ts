@@ -69,16 +69,21 @@ export function legend() {
   return { top: 0, left: 0, icon: 'roundRect', itemWidth: 12, itemHeight: 12, textStyle: { color: token('--text-muted') } };
 }
 
-/** Barre sottili; la serie in cima a una pila ha l'estremo arrotondato. */
-export function bar(spec: SeriesSpec, data: (number | null)[], stack?: string, top = true) {
+/**
+ * Barre sottili con l'estremo arrotondato e la base squadrata. In una pila si arrotonda solo il
+ * segmento in cima: <code>top</code> dice, barra per barra, se questa serie lo è (vero quando la
+ * serie sopra è vuota in quell'intervallo).
+ */
+export function bar(spec: SeriesSpec, data: (number | null)[], stack?: string, top: boolean | boolean[] = true) {
   const color = token(spec.color);
+  const rounded = (i: number) => (Array.isArray(top) ? top[i] : top);
   return {
     name: spec.name,
     type: 'bar',
     stack,
-    data,
+    data: data.map((value, i) => ({ value, itemStyle: { borderRadius: rounded(i) ? [4, 4, 0, 0] : 0 } })),
     barMaxWidth: 24,
-    itemStyle: { color, borderRadius: top ? [4, 4, 0, 0] : 0, borderColor: token('--surface'), borderWidth: stack ? 1 : 0 },
+    itemStyle: { color, borderColor: token('--surface'), borderWidth: stack ? 1 : 0 },
     emphasis: { focus: 'series' },
   };
 }
@@ -100,7 +105,10 @@ export function line(spec: SeriesSpec, data: (number | null)[], opts: { step?: b
   };
 }
 
-/** Griglia con spazio per la legenda in alto e le etichette degli assi. */
+/** Telefono: la legenda va su più righe e serve più spazio sopra il grafico (stessa soglia di styles.css). */
+const narrow = () => window.matchMedia('(max-width: 860px)').matches;
+
+/** Griglia con spazio per la legenda in alto, l'unità dell'asse e le etichette degli assi. */
 export function grid(): EChartsCoreOption {
-  return { left: 8, right: 16, top: 56, bottom: 8, containLabel: true };
+  return { left: 8, right: 16, top: narrow() ? 80 : 56, bottom: 8, containLabel: true };
 }

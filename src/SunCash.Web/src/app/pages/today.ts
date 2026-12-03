@@ -63,7 +63,7 @@ const GROUP = 'giorno';
         @if (d.totals.gridIncomplete) {
           <div class="notice warn">Il prelievo dalla rete manca in alcune ore (meter non letto): consumo e prelievo del giorno sono parziali.</div>
         }
-        @if (hasHourly()) { <div class="notice warn">Alcune ore hanno solo il dato orario: valgono come blocco unico al prezzo dell'ora.</div> }
+        @if (mixedResolution()) { <div class="notice warn">Alcune ore hanno solo il dato orario: valgono come blocco unico al prezzo dell'ora.</div> }
         <section class="card chart-card">
           <h2>Energia {{ unit() }}</h2>
           <p class="muted">Dove va l'energia dei pannelli — consumata in casa (autoconsumo) o immessa in rete — e quanto la
@@ -141,7 +141,11 @@ export class TodayPage {
   protected readonly error = signal<string | null>(null);
   protected readonly title = computed(() => (this.day() === this.today ? 'Oggi' : longDate(this.day())));
   protected readonly missingPrices = computed(() => this.data()?.rows.some(r => r.exportKwh != null && r.zonalEurMwh == null) ?? false);
-  protected readonly hasHourly = computed(() => this.data()?.rows.some(r => r.resolution === 'Hour') ?? false);
+  // Se tutto il giorno è orario lo dice già il titolo dei grafici («per ora»): l'avviso serve solo quando si mescolano.
+  protected readonly mixedResolution = computed(() => {
+    const rows = this.data()?.rows ?? [];
+    return rows.some(r => r.resolution === 'Hour') && rows.some(r => r.resolution === 'Quarter');
+  });
 
   protected readonly eur = fmtEur;
   protected readonly kwh = fmtKwh;
@@ -164,7 +168,7 @@ export class TodayPage {
       xAxis: categoryAxis(rows.map(r => r.localLabel)),
       yAxis: valueAxis('kWh', v => kwhAxis.format(v)),
       series: [
-        bar(SELF, rows.map(r => r.selfConsumptionKwh), 'sole', false),
+        bar(SELF, rows.map(r => r.selfConsumptionKwh), 'sole', rows.map(r => !r.exportKwh)),
         bar(EXPORT, rows.map(r => r.exportKwh), 'sole'),
         line(HOUSE, rows.map(r => r.consumptionKwh), { step: true }),
         bar(IMPORT, rows.map(r => r.importKwh), 'rete'),
@@ -181,7 +185,7 @@ export class TodayPage {
       xAxis: categoryAxis(rows.map(r => r.localLabel)),
       yAxis: valueAxis('€', v => eurAxis.format(v)),
       series: [
-        bar(SAVINGS, rows.map(r => r.savingsEur), 'beneficio', false),
+        bar(SAVINGS, rows.map(r => r.savingsEur), 'beneficio', rows.map(r => !r.exportValueEur)),
         bar(EXPORT_VALUE, rows.map(r => r.exportValueEur), 'beneficio'),
         bar(IMPORT_COST, rows.map(r => r.importCostEur), 'costo'),
       ],

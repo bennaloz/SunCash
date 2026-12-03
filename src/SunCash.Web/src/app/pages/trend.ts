@@ -98,7 +98,7 @@ export class TrendPage {
       xAxis: categoryAxis(this.labels()),
       yAxis: valueAxis('€', v => eurAxis.format(v)),
       series: [
-        bar(SAVINGS, months.map(m => m.totals.savingsEur), 'beneficio', false),
+        bar(SAVINGS, months.map(m => m.totals.savingsEur), 'beneficio', months.map(m => !m.totals.exportValueEur)),
         bar(EXPORT_VALUE, months.map(m => m.totals.exportValueEur), 'beneficio'),
         line(GSE, months.map(m => m.gsePaymentEur), { symbols: true }),
       ],
@@ -132,7 +132,7 @@ export class TrendPage {
       xAxis: categoryAxis(this.labels()),
       yAxis: valueAxis('kWh', v => kwhAxis.format(v)),
       series: [
-        bar(SELF, months.map(m => m.totals.selfConsumptionKwh), 'sole', false),
+        bar(SELF, months.map(m => m.totals.selfConsumptionKwh), 'sole', months.map(m => !m.totals.exportKwh)),
         bar(EXPORT, months.map(m => m.totals.exportKwh), 'sole'),
         line(HOUSE, months.map(m => m.totals.consumptionKwh), { symbols: true }),
         bar(IMPORT, months.map(m => m.totals.importKwh), 'rete'),

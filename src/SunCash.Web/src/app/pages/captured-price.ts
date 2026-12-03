@@ -69,7 +69,8 @@ export class CapturedPricePage {
       legend: legend(),
       grid: grid(),
       xAxis: categoryAxis(months.map(m => shortMonth(m.month))),
-      yAxis: valueAxis('€/MWh', v => priceAxis.format(v)),
+      // Le due linee si confrontano fra loro: l'asse parte dal loro intervallo, non da zero.
+      yAxis: { ...valueAxis('€/MWh', v => priceAxis.format(v)), scale: true },
       series: [
         line(CAPTURED, months.map(m => m.totals.capturedPriceEurMwh), { symbols: true }),
         line(ZONAL, months.map(m => m.totals.averageZonalEurMwh), { symbols: true }),

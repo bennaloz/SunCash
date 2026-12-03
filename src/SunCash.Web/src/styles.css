@@ -84,9 +84,14 @@ a { color: inherit; }
 .tiles { display: grid; gap: var(--gap); grid-template-columns: repeat(auto-fit, minmax(180px, 1fr)); }
 .tile .figure { font-size: var(--fs-figure); font-weight: 700; }
 .tile .sub { color: var(--text-muted); font-size: var(--fs-small); }
-.tile.export .figure { color: var(--export); }
-.tile.self .figure { color: var(--self); }
-.tile.house .figure { color: var(--consumption); }
+/* Le cifre restano nel colore del testo (l'arancio su bianco non si legge): l'identità della serie
+   la porta il segno colorato accanto al titolo, lo stesso dei grafici. */
+.tile.export h2::before, .tile.self h2::before, .tile.house h2::before {
+  content: ""; display: inline-block; width: 10px; height: 10px; border-radius: 3px; margin-right: 8px; vertical-align: baseline;
+}
+.tile.export h2::before { background: var(--export); }
+.tile.self h2::before { background: var(--self); }
+.tile.house h2::before { background: var(--consumption); }
 
 .notice { border-radius: var(--radius-sm); padding: 8px 12px; font-size: var(--fs-small); }
 .notice.warn { background: var(--warn-bg); color: var(--warn-text); }
