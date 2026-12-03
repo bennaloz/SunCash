@@ -1,4 +1,5 @@
 using System.Text.Json.Serialization;
+using SunCash.Api;
 using SunCash.Api.Endpoints;
 using SunCash.Infrastructure;
 using SunCash.Infrastructure.DbBackup;
@@ -36,9 +37,13 @@ app.MapSyncEndpoints();
 
 // Il frontend Angular, quando è pubblicato in wwwroot (App Service): ogni rotta che non è /api
 // torna a index.html, così i link diretti (/calendario, /giorno/…) funzionano.
+// index.html non si tiene in cache (dopo un deploy il browser deve vedere subito i file nuovi, il
+// 2026-12-03 mostrava ancora la versione del giorno prima); i file con l'impronta nel nome
+// (main-AB12CD34.js) cambiano nome a ogni build e si tengono per un anno.
+var frontendFiles = new StaticFileOptions { OnPrepareResponse = ctx => FrontendCache.Apply(ctx.File.Name, ctx.Context.Response) };
 app.UseDefaultFiles();
-app.UseStaticFiles();
-app.MapFallbackToFile("{*path:nonfile:regex(^(?!api/).*$)}", "index.html");
+app.UseStaticFiles(frontendFiles);
+app.MapFallbackToFile("{*path:nonfile:regex(^(?!api/).*$)}", "index.html", frontendFiles);
 
 app.Run();
 
