@@ -1,14 +1,34 @@
 import { Component, computed, effect, inject, input, signal } from '@angular/core';
 import { Router } from '@angular/router';
 import { NgxEchartsDirective } from 'ngx-echarts';
-import type { EChartsCoreOption } from 'echarts/core';
-import { Api, DayValuation, Summary, errorMessage } from '../api';
-import { addDays, fmtEur, fmtEurMwh, fmtKwh, longDate, todayIt, token } from '../format';
+import { connect, type ECharts, type EChartsCoreOption } from 'echarts/core';
+import { Api, DayValuation, Summary, ValuationRow, errorMessage } from '../api';
+import { addDays, fmtEur, fmtEurKwh, fmtEurMwh, fmtKwh, longDate, todayIt } from '../format';
+import { SeriesSpec, axisTooltip, bar, categoryAxis, grid, legend, line, valueAxis } from '../charts';
+
+const kwhAxis = new Intl.NumberFormat('it-IT', { maximumFractionDigits: 2 });
+const eurAxis = new Intl.NumberFormat('it-IT', { style: 'currency', currency: 'EUR', maximumFractionDigits: 2 });
+const priceAxis = new Intl.NumberFormat('it-IT', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+
+// Serie: stessi nomi e colori in tutti i grafici del giorno, nell'ordine validato in styles.css.
+const SELF: SeriesSpec = { name: 'Autoconsumo', color: '--self', fmt: fmtKwh };
+const EXPORT: SeriesSpec = { name: 'Immessa', color: '--export', fmt: fmtKwh };
+const HOUSE: SeriesSpec = { name: 'Consumo casa', color: '--consumption', fmt: fmtKwh };
+const IMPORT: SeriesSpec = { name: 'Prelievo', color: '--import', fmt: fmtKwh };
+const SAVINGS: SeriesSpec = { name: 'Risparmio', color: '--self', fmt: fmtEur };
+const EXPORT_VALUE: SeriesSpec = { name: 'Valore immesso', color: '--export', fmt: fmtEur };
+const IMPORT_COST: SeriesSpec = { name: 'Costo prelievo', color: '--import', fmt: fmtEur };
+const ZONAL: SeriesSpec = { name: 'Prezzo zonale', color: '--price', fmt: fmtEurKwh };
+const BILL: SeriesSpec = { name: 'Prezzo bolletta', color: '--self', fmt: fmtEurKwh };
+
+/** Gruppo ECharts: i tre grafici del giorno mostrano lo stesso intervallo al passaggio del mouse. */
+const GROUP = 'giorno';
 
 /** «Oggi»: il giorno quarto d'ora per quarto d'ora, più il riepilogo di mese e anno. */
 @Component({
   selector: 'app-today',
   imports: [NgxEchartsDirective],
+  styles: `.data-table table td:first-child { white-space: nowrap; }`,
   template: `
     <div class="page">
       <div class="toolbar">
@@ -43,8 +63,51 @@ import { addDays, fmtEur, fmtEurMwh, fmtKwh, longDate, todayIt, token } from '..
         @if (d.totals.gridIncomplete) {
           <div class="notice warn">Il prelievo dalla rete manca in alcune ore (meter non letto): consumo e prelievo del giorno sono parziali.</div>
         }
-        @if (hasHourly()) { <div class="notice warn">Alcune ore hanno solo il dato orario: valgono come blocco unico al prezzo dell'ora.</div> }
-        <div class="card"><div echarts class="chart" [options]="chart()"></div></div>
+        @if (mixedResolution()) { <div class="notice warn">Alcune ore hanno solo il dato orario: valgono come blocco unico al prezzo dell'ora.</div> }
+        <section class="card chart-card">
+          <h2>Energia {{ unit() }}</h2>
+          <p class="muted">Dove va l'energia dei pannelli — consumata in casa (autoconsumo) o immessa in rete — e quanto la
+            casa prende dalla rete. Con la batteria l'autoconsumo continua anche di sera.</p>
+          <div echarts class="chart" [options]="energyChart()" (chartInit)="link($event)"></div>
+        </section>
+        <section class="card chart-card">
+          <h2>Euro {{ unit() }}</h2>
+          <p class="muted">Il beneficio: valore dell'immesso (al prezzo zonale) più risparmio dell'autoconsumo (al prezzo della
+            bolletta). Il costo del prelievo è quanto si paga per l'energia presa dalla rete, senza le quote fisse.</p>
+          <div echarts class="chart short" [options]="euroChart()" (chartInit)="link($event)"></div>
+        </section>
+        <section class="card chart-card">
+          <h2>Prezzi {{ unit() }} (€/kWh)</h2>
+          <p class="muted">Un kWh immesso vale il prezzo zonale, un kWh autoconsumato vale il prezzo della bolletta (parte
+            variabile): quando la linea verde sta sopra la blu, conviene consumare l'energia prodotta invece di immetterla.</p>
+          <div echarts class="chart short" [options]="priceChart()" (chartInit)="link($event)"></div>
+        </section>
+        <details class="card data-table">
+          <summary>Tabella dei dati del giorno</summary>
+          <div class="table-wrap">
+            <table>
+              <thead><tr><th>Ora</th><th>Fascia</th><th class="num">Immessa</th><th class="num">Autoconsumo</th>
+                <th class="num">Prelievo</th><th class="num">Consumo</th><th class="num">Prezzo zonale</th>
+                <th class="num">Prezzo bolletta</th><th class="num">Valore immesso</th><th class="num">Risparmio</th></tr></thead>
+              <tbody>
+                @for (r of d.rows; track r.startUtc) {
+                  <tr>
+                    <td>{{ r.localLabel }}@if (r.resolution === 'Hour') { <span class="muted"> (ora)</span> }</td>
+                    <td>{{ r.band }}</td>
+                    <td class="num">{{ kwh(r.exportKwh) }}</td>
+                    <td class="num">{{ kwh(r.selfConsumptionKwh) }}</td>
+                    <td class="num">{{ kwh(r.importKwh) }}</td>
+                    <td class="num">{{ kwh(r.consumptionKwh) }}</td>
+                    <td class="num">{{ mwh(r.zonalEurMwh) }}</td>
+                    <td class="num">{{ eurKwh(r.billPriceEurKwh) }}</td>
+                    <td class="num">{{ eur(r.exportValueEur) }}</td>
+                    <td class="num">{{ eur(r.savingsEur) }}</td>
+                  </tr>
+                }
+              </tbody>
+            </table>
+          </div>
+        </details>
       }
 
       @if (summary(); as s) {
@@ -78,33 +141,92 @@ export class TodayPage {
   protected readonly error = signal<string | null>(null);
   protected readonly title = computed(() => (this.day() === this.today ? 'Oggi' : longDate(this.day())));
   protected readonly missingPrices = computed(() => this.data()?.rows.some(r => r.exportKwh != null && r.zonalEurMwh == null) ?? false);
-  protected readonly hasHourly = computed(() => this.data()?.rows.some(r => r.resolution === 'Hour') ?? false);
+  // Se tutto il giorno è orario lo dice già il titolo dei grafici («per ora»): l'avviso serve solo quando si mescolano.
+  protected readonly mixedResolution = computed(() => {
+    const rows = this.data()?.rows ?? [];
+    return rows.some(r => r.resolution === 'Hour') && rows.some(r => r.resolution === 'Quarter');
+  });
 
   protected readonly eur = fmtEur;
   protected readonly kwh = fmtKwh;
   protected readonly mwh = fmtEurMwh;
+  protected readonly eurKwh = fmtEurKwh;
   protected readonly long = longDate;
 
-  protected readonly chart = computed<EChartsCoreOption>(() => {
+  /** «per ora» o «per quarto d'ora», secondo le righe del giorno. */
+  protected readonly unit = computed(() => {
+    const rows = this.data()?.rows ?? [];
+    return rows.length > 0 && rows.every(r => r.resolution === 'Hour') ? 'per ora' : "per quarto d'ora";
+  });
+
+  protected readonly energyChart = computed<EChartsCoreOption>(() => {
     const rows = this.data()?.rows ?? [];
     return {
-      tooltip: { trigger: 'axis' },
-      legend: { top: 0, textStyle: { color: token('--text-muted') } },
-      grid: { left: 48, right: 56, top: 64, bottom: 32 },
-      xAxis: { type: 'category', data: rows.map(r => r.localLabel), axisLabel: { color: token('--text-muted') } },
-      yAxis: [
-        { type: 'value', name: 'kWh', axisLabel: { color: token('--text-muted') }, splitLine: { lineStyle: { color: token('--border') } } },
-        { type: 'value', name: '€/MWh', axisLabel: { color: token('--text-muted') }, splitLine: { show: false } },
-      ],
+      tooltip: axisTooltip([SELF, EXPORT, HOUSE, IMPORT], i => this.slotTitle(rows[i]), i => this.slotNote(rows[i])),
+      legend: legend(),
+      grid: grid(),
+      xAxis: categoryAxis(rows.map(r => r.localLabel)),
+      yAxis: valueAxis('kWh', v => kwhAxis.format(v)),
       series: [
-        { name: 'Immessa', type: 'bar', stack: 'kwh', data: rows.map(r => r.exportKwh), itemStyle: { color: token('--export') } },
-        { name: 'Autoconsumo', type: 'bar', stack: 'kwh', data: rows.map(r => r.selfConsumptionKwh), itemStyle: { color: token('--self') } },
-        { name: 'Prelievo', type: 'bar', stack: 'grid', data: rows.map(r => r.importKwh), itemStyle: { color: token('--import') } },
-        { name: 'Consumo casa', type: 'line', step: 'end', showSymbol: false, data: rows.map(r => r.consumptionKwh), lineStyle: { color: token('--consumption') }, itemStyle: { color: token('--consumption') } },
-        { name: 'Prezzo zonale', type: 'line', yAxisIndex: 1, step: 'end', showSymbol: false, data: rows.map(r => r.zonalEurMwh), lineStyle: { color: token('--price') }, itemStyle: { color: token('--price') } },
+        bar(SELF, rows.map(r => r.selfConsumptionKwh), 'sole', rows.map(r => !r.exportKwh)),
+        bar(EXPORT, rows.map(r => r.exportKwh), 'sole'),
+        line(HOUSE, rows.map(r => r.consumptionKwh), { step: true }),
+        bar(IMPORT, rows.map(r => r.importKwh), 'rete'),
       ],
     };
   });
+
+  protected readonly euroChart = computed<EChartsCoreOption>(() => {
+    const rows = this.data()?.rows ?? [];
+    return {
+      tooltip: axisTooltip([SAVINGS, EXPORT_VALUE, IMPORT_COST], i => this.slotTitle(rows[i])),
+      legend: legend(),
+      grid: grid(),
+      xAxis: categoryAxis(rows.map(r => r.localLabel)),
+      yAxis: valueAxis('€', v => eurAxis.format(v)),
+      series: [
+        bar(SAVINGS, rows.map(r => r.savingsEur), 'beneficio', rows.map(r => !r.exportValueEur)),
+        bar(EXPORT_VALUE, rows.map(r => r.exportValueEur), 'beneficio'),
+        bar(IMPORT_COST, rows.map(r => r.importCostEur), 'costo'),
+      ],
+    };
+  });
+
+  // Il prezzo zonale arriva in €/MWh: qui si cambia solo l'unità (÷ 1000) per confrontarlo con la bolletta.
+  protected readonly priceChart = computed<EChartsCoreOption>(() => {
+    const rows = this.data()?.rows ?? [];
+    return {
+      tooltip: axisTooltip([ZONAL, BILL], i => this.slotTitle(rows[i])),
+      legend: legend(),
+      grid: grid(),
+      xAxis: categoryAxis(rows.map(r => r.localLabel)),
+      yAxis: valueAxis('€/kWh', v => priceAxis.format(v)),
+      series: [
+        line(ZONAL, rows.map(r => (r.zonalEurMwh == null ? null : r.zonalEurMwh / 1000)), { step: true }),
+        line(BILL, rows.map(r => r.billPriceEurKwh), { step: true }),
+      ],
+    };
+  });
+
+  /** I grafici del giorno si muovono insieme: stesso intervallo evidenziato in tutti. */
+  protected link(chart: ECharts) {
+    chart.group = GROUP;
+    connect(GROUP);
+  }
+
+  private slotTitle(r: ValuationRow | undefined): string {
+    if (!r) return '';
+    return `${r.localLabel}${r.resolution === 'Hour' ? ' (ora intera)' : ''} · fascia ${r.band}`;
+  }
+
+  private slotNote(r: ValuationRow | undefined): string {
+    switch (r?.selfConsumptionBasis) {
+      case 'Reported': return 'Autoconsumo dichiarato dal fornitore';
+      case 'Balance': return 'Autoconsumo dal bilancio dei flussi';
+      case 'Measured': return 'Autoconsumo da consumo e prelievo misurati';
+      default: return 'Autoconsumo non disponibile';
+    }
+  }
 
   constructor() {
     effect(() => void this.load(this.day()));

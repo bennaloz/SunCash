@@ -2,7 +2,14 @@ import { Component, computed, effect, inject, signal } from '@angular/core';
 import { NgxEchartsDirective } from 'ngx-echarts';
 import type { EChartsCoreOption } from 'echarts/core';
 import { Api, MonthTotals, errorMessage } from '../api';
-import { fmtEurMwh, shortMonth, todayIt, token } from '../format';
+import { fmtEurMwh, shortMonth, todayIt } from '../format';
+import { SeriesSpec, axisTooltip, categoryAxis, grid, legend, line, valueAxis } from '../charts';
+
+const priceAxis = new Intl.NumberFormat('it-IT', { maximumFractionDigits: 0 });
+const monthName = (month: string) =>
+  new Intl.DateTimeFormat('it-IT', { month: 'long', year: 'numeric', timeZone: 'UTC' }).format(new Date(`${month}-15T12:00:00Z`));
+const CAPTURED: SeriesSpec = { name: 'Prezzo catturato', color: '--export', fmt: fmtEurMwh };
+const ZONAL: SeriesSpec = { name: 'Media zonale', color: '--price', fmt: fmtEurMwh };
 
 /**
  * «Prezzo catturato»: il prezzo medio che l'impianto ha ottenuto (valore / energia immessa) contro la
@@ -19,7 +26,13 @@ import { fmtEurMwh, shortMonth, todayIt, token } from '../format';
         <button (click)="year.set(year() + 1)" [disabled]="year() >= thisYear" aria-label="Anno dopo">›</button>
       </div>
       @if (error()) { <div class="notice error">{{ error() }}</div> }
-      <div class="card"><div echarts class="chart" [options]="chart()"></div></div>
+      <section class="card chart-card">
+        <h2>Prezzo ottenuto contro prezzo medio</h2>
+        <p class="muted">Il prezzo catturato è il valore dell'immesso diviso per l'energia immessa: quanto ha reso in media ogni
+          MWh. La media zonale è il prezzo medio del mese, pesato sulla durata degli intervalli. Se la linea arancio sta sotto
+          la blu, l'impianto immette soprattutto nelle ore centrali, quando il prezzo scende.</p>
+        <div echarts class="chart" [options]="chart()"></div>
+      </section>
       <div class="card table-wrap">
         <table>
           <thead><tr><th>Mese</th><th class="num">Catturato</th><th class="num">Media zonale</th><th class="num">Rapporto</th></tr></thead>
@@ -50,16 +63,17 @@ export class CapturedPricePage {
 
   protected readonly chart = computed<EChartsCoreOption>(() => {
     const months = this.months();
-    const muted = token('--text-muted');
     return {
-      tooltip: { trigger: 'axis' },
-      legend: { top: 0, textStyle: { color: muted } },
-      grid: { left: 56, right: 24, top: 64, bottom: 32 },
-      xAxis: { type: 'category', data: months.map(m => shortMonth(m.month)), axisLabel: { color: muted } },
-      yAxis: { type: 'value', name: '€/MWh', axisLabel: { color: muted }, splitLine: { lineStyle: { color: token('--border') } } },
+      tooltip: axisTooltip([CAPTURED, ZONAL], i => monthName(months[i]?.month ?? ''),
+        i => (months[i] ? `Rapporto: ${this.ratio(months[i])}` : '')),
+      legend: legend(),
+      grid: grid(),
+      xAxis: categoryAxis(months.map(m => shortMonth(m.month))),
+      // Le due linee si confrontano fra loro: l'asse parte dal loro intervallo, non da zero.
+      yAxis: { ...valueAxis('€/MWh', v => priceAxis.format(v)), scale: true },
       series: [
-        { name: 'Catturato', type: 'line', data: months.map(m => m.totals.capturedPriceEurMwh), lineStyle: { color: token('--export') }, itemStyle: { color: token('--export') } },
-        { name: 'Media zonale', type: 'line', data: months.map(m => m.totals.averageZonalEurMwh), lineStyle: { color: token('--price') }, itemStyle: { color: token('--price') } },
+        line(CAPTURED, months.map(m => m.totals.capturedPriceEurMwh), { symbols: true }),
+        line(ZONAL, months.map(m => m.totals.averageZonalEurMwh), { symbols: true }),
       ],
     };
   });

@@ -513,14 +513,14 @@ Le date nei parametri sono in ora italiana (`yyyy-MM-dd`); l'API le converte in 
 
 ### Schermate
 
-1. **Oggi**: barre per quarto d'ora o per ora dei kWh immessi e autoconsumati, barre del prelievo e linea del consumo della casa, linea del prezzo zonale sull'asse secondario, totale in euro del giorno diviso fra immesso e risparmio, e un riquadro con consumo della casa, prelievo e suo costo variabile.
+1. **Oggi**: tre grafici allineati sullo stesso asse delle ore (il passaggio del mouse evidenzia lo stesso intervallo in tutti), ognuno con una riga di spiegazione: energia (autoconsumo e immessa impilati, prelievo, linea del consumo della casa), euro (risparmio e valore immesso impilati, costo del prelievo), prezzi in €/kWh (zonale contro bolletta, per vedere quando conviene consumare invece di immettere). Tabella dei dati del giorno a richiesta; riquadri con il totale diviso fra immesso e risparmio e con consumo, prelievo e suo costo variabile.
 2. **Calendario**: mese a griglia con il beneficio di ogni giorno; un clic apre il dettaglio del giorno.
-3. **Andamento**: beneficio mensile dell'anno e cumulato, con le due voci separate e i pagamenti GSE affiancati quando presenti; nella tabella anche prelievo e consumo della casa del mese.
+3. **Andamento**: beneficio mensile con le due voci impilate e i pagamenti GSE affiancati, beneficio cumulato dell'anno, energia mensile (autoconsumo, immessa, prelievo, consumo); nella tabella anche prelievo e consumo della casa del mese.
 4. **Prezzo catturato**: prezzo medio ponderato ottenuto dall'impianto contro media del prezzo zonale, per capire quanto pesa produrre nelle ore centrali. Si calcola solo sull'energia che ha un prezzo: senza prezzi è sconosciuto, non zero.
 5. **Bollette**: offerte luce inserite con i periodi di validità e modulo per aggiungerne una; bollette reali affiancate a quelle stimate, per vedere se il modello della tariffa regge.
 6. **Stato**: esito dei job, fornitore attivo, intervalli mancanti, pulsante di sincronizzazione manuale.
 
-Grafici con una libreria già nota nello stack Angular (ad esempio ECharts tramite `ngx-echarts`). Il layout deve funzionare anche da telefono.
+Grafici con una libreria già nota nello stack Angular (ad esempio ECharts tramite `ngx-echarts`). Il layout deve funzionare anche da telefono. Regole dei grafici (2026-12-03): **un solo asse y per grafico** (misure diverse in grafici diversi, mai due scale sullo stesso grafico), legenda sempre presente, tooltip con unità e numeri in italiano, colori solo dai token di `styles.css` validati per il daltonismo in chiaro e in scuro, una riga che spiega cosa si guarda.
 
 ## Configurazione, segreti, deploy
 
