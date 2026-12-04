@@ -109,6 +109,9 @@ export interface SyncStatus {
   regulatedChargesMissing: boolean;
 }
 
+/** Esito della richiesta di rilettura: misure rimesse in coda per il job dell'energia. */
+export interface ReimportResult { source: string; from: string; to: string; markedReadings: number; }
+
 export interface SyncOutcome { status: 'Done' | 'RetryLater' | 'Failed'; message: string | null; }
 
 /** Unico punto da cui il frontend parla con l'API. */
@@ -139,6 +142,7 @@ export class Api {
 
   syncStatus() { return this.get<SyncStatus>('/api/sync/status'); }
   runJob(job: string) { return firstValueFrom(this.http.post<SyncOutcome>(`/api/sync/${job}/run`, {})); }
+  reimportEnergy(from: string) { return firstValueFrom(this.http.post<ReimportResult>(`/api/sync/energy-import/reimport?from=${from}`, {})); }
 
   private get<T>(url: string) { return firstValueFrom(this.http.get<T>(url)); }
 }
